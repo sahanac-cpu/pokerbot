@@ -1,7 +1,7 @@
 """Practice opponents. Each one is a caricature of a bot you'll probably meet."""
 import random
 
-from equity import equity, hand_percentile
+from .equity import equity, hand_percentile
 
 
 class Bot:

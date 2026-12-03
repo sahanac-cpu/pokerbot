@@ -2,7 +2,7 @@ import random
 import time
 from dataclasses import dataclass, field
 
-from cards import cards_str, evaluate, new_deck
+from .cards import cards_str, evaluate, new_deck
 
 STREETS = ["preflop", "flop", "turn", "river"]
 
@@ -58,7 +58,7 @@ class Table:
                  time_limit=1.0, seed=None, verbose=False):
         self.bots = bots
         self.n = len(bots)
-        self.start_stack = stack
+        self.start_stacks = list(stack) if isinstance(stack, (list, tuple)) else [stack] * self.n
         self.sb, self.bb = small_blind, big_blind
         self.time_limit = time_limit
         self.rng = random.Random(seed)
@@ -68,6 +68,8 @@ class Table:
         self.net = [0] * self.n
         self.timeouts = [0] * self.n
         self.errors = [0] * self.n
+        self.hand_results = []
+        self.decision_times = [[] for _ in range(self.n)]
 
     def log(self, msg):
         if self.verbose:
@@ -85,18 +87,25 @@ class Table:
     def seat_after(self, seat, k=1):
         return (seat + k) % self.n
 
-    def play_hand(self):
+    def deal_cards(self):
+        deck = new_deck(rng=self.rng)
+        holes = [(deck.pop(), deck.pop()) for _ in range(self.n)]
+        return holes, [deck.pop() for _ in range(5)]
+
+    def play_hand(self, deal=None, button=None):
+        """Play one hand. `deal` = (holes per seat, 5 board cards) replays a fixed deal."""
         self.hand_no += 1
         n = self.n
-        self.stacks = [self.start_stack] * n
+        if button is not None:
+            self.button = button
+        self.stacks = list(self.start_stacks)
         self.bets = [0] * n
         self.contrib = [0] * n
         self.folded = [False] * n
         self.history = []
         self.board = []
 
-        deck = new_deck(rng=self.rng)
-        self.holes = [(deck.pop(), deck.pop()) for _ in range(n)]
+        self.holes, runout = deal or self.deal_cards()
         names = position_names(n)
         self.positions = {self.seat_after(self.button, i): names[i] for i in range(n)}
 
@@ -108,9 +117,9 @@ class Table:
         self.log(f"\n=== hand {self.hand_no}, button seat {self.button} ===")
         self.broadcast(("new_hand", self.hand_no, self.button, n))
         for s in range(n):
-            deal = getattr(self.bots[s], "deal", None)
-            if deal:
-                deal(s, self.holes[s])
+            on_deal = getattr(self.bots[s], "deal", None)
+            if on_deal:
+                on_deal(s, self.holes[s])
 
         self._put_in(sb_seat, self.sb)
         self._put_in(bb_seat, self.bb)
@@ -118,11 +127,8 @@ class Table:
         self.broadcast(("blind", bb_seat, self.bb))
 
         for street_i, street in enumerate(STREETS):
-            if street_i == 1:
-                self.board += [deck.pop() for _ in range(3)]
-            elif street_i > 1:
-                self.board.append(deck.pop())
             if street_i:
+                self.board = runout[:street_i + 2]
                 self.log(f"  {street}: {cards_str(self.board)}")
                 self.broadcast(("board", street, list(self.board)))
 
@@ -131,8 +137,9 @@ class Table:
             if self._live_count() == 1:
                 break
 
-        self._award()
+        deltas = self._award()
         self.button = self.seat_after(self.button)
+        return deltas
 
     def _live_count(self):
         return sum(not f for f in self.folded)
@@ -176,7 +183,9 @@ class Table:
                 pending = [s for s in order[i + 1:] + order[:i] if can_act(s)]
 
             self.history.append((street, seat, act, self.bets[seat]))
-            self.log(f"  seat {seat} ({self.positions[seat]}) {act} {self.bets[seat] if act != 'fold' else ''}")
+            label = {"raise": "raises to", "call": "calls", "check": "checks", "fold": "folds"}[act]
+            amount = self.bets[seat] if act in ("raise", "call") else ""
+            self.log(f"  seat {seat} ({self.positions[seat]}) {label} {amount}")
             self.broadcast(("action", street, seat, act, self.bets[seat]))
 
     def _ask(self, seat, street, current_bet, raise_size):
@@ -198,7 +207,9 @@ class Table:
         except Exception:
             self.errors[seat] += 1
             decision = None
-        if time.perf_counter() - start > self.time_limit:
+        elapsed = time.perf_counter() - start
+        self.decision_times[seat].append(elapsed)
+        if elapsed > self.time_limit:
             self.timeouts[seat] += 1
             decision = None
 
@@ -253,9 +264,11 @@ class Table:
             if leftover:
                 winnings[max(live, key=lambda s: scores[s])] += leftover
 
+        deltas = [w - c for w, c in zip(winnings, self.contrib)]
         for s in range(self.n):
-            delta = winnings[s] - self.contrib[s]
-            self.net[s] += delta
+            self.net[s] += deltas[s]
             if winnings[s]:
                 self.log(f"  seat {s} wins {winnings[s]}")
-        self.broadcast(("hand_end", [w - c for w, c in zip(winnings, self.contrib)]))
+        self.hand_results.append(deltas)
+        self.broadcast(("hand_end", deltas))
+        return deltas

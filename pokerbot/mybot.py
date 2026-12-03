@@ -1,10 +1,44 @@
 import random
 from collections import defaultdict
+from dataclasses import dataclass, fields
 
-from equity import equity, hand_percentile
+from .equity import equity, hand_percentile
 
 OPEN_RANGE = {"UTG": 0.10, "UTG1": 0.11, "MP": 0.15, "HJ": 0.18,
               "CO": 0.27, "BTN": 0.40, "SB": 0.30, "BB": 0.35}
+
+
+@dataclass
+class Config:
+    iters: int = 3000             # Monte Carlo samples per postflop decision
+    think_time: float = 0.25      # hard cap in seconds, whichever comes first
+    call_margin: float = 0.03     # equity needed above pot odds to call
+    big_bet_margin: float = 0.07  # extra margin vs bets over 3/4 pot (not vs maniacs)
+    maniac_margin: float = 0.08   # margin we give up vs maniacs
+    raise_equity: float = 0.75
+    value_equity: float = 0.58
+    multiway_step: float = 0.05   # added to thresholds per extra opponent
+    value_size: float = 0.6
+    station_size: float = 0.9
+    bluff_size: float = 0.45
+    bluff_freq: float = 0.5
+    bluff_min_fold_rate: float = 0.5
+    maniac_3bet: float = 0.08
+    maniac_call: float = 0.30
+    steal_vs_nits: bool = True
+
+    @classmethod
+    def parse(cls, pairs):
+        """Config.parse(["call_margin=0.05", "iters=1000"])"""
+        types = {f.name: f.type for f in fields(cls)}
+        kwargs = {}
+        for pair in pairs:
+            key, value = pair.split("=", 1)
+            if key not in types:
+                raise ValueError(f"unknown setting {key!r}; options: {', '.join(types)}")
+            t = types[key]
+            kwargs[key] = value.lower() in ("1", "true", "yes") if t is bool else t(value)
+        return cls(**kwargs)
 
 
 class SeatStats:
@@ -46,8 +80,10 @@ class SeatStats:
 class MyBot:
     name = "mybot"
 
-    def __init__(self, think_time=0.15, seed=None):
-        self.think_time = think_time
+    def __init__(self, config=None, seed=None, name=None):
+        self.cfg = config or Config()
+        if name:
+            self.name = name
         self.rng = random.Random(seed)
         self.stats = defaultdict(SeatStats)
         self._new_hand()
@@ -120,7 +156,7 @@ class MyBot:
             open_th = OPEN_RANGE.get(v.position, 0.15)
             acted = {h[1] for h in v.history}
             behind = [s for s in v.opponents_in_hand if s not in acted]
-            if behind and all(self.stats[s].hands > 30 and self.stats[s].vpip_rate < 0.15 for s in behind):
+            if self.cfg.steal_vs_nits and behind and all(self.stats[s].hands > 30 and self.stats[s].vpip_rate < 0.15 for s in behind):
                 open_th = 1.0
             if pct <= open_th:
                 return ("raise", 3 * bb + limpers * bb)
@@ -134,7 +170,7 @@ class MyBot:
             threebet = max(0.025, width * 0.25)
             call = min(0.25, max(0.06, width * 0.6))
             if raiser.is_maniac():
-                threebet, call = 0.08, 0.30
+                threebet, call = self.cfg.maniac_3bet, self.cfg.maniac_call
             if v.position == "BB" and v.to_call <= 3 * bb:
                 call *= 1.5
             if stack_share > 0.25:
@@ -165,12 +201,13 @@ class MyBot:
     def postflop(self, v):
         opps = v.opponents_in_hand
         ranges = [self.opponent_range(s) for s in opps]
-        eq = equity(v.hole, v.board, ranges, iters=3000, time_limit=self.think_time, rng=self.rng)
+        c = self.cfg
+        eq = equity(v.hole, v.board, ranges, iters=c.iters, time_limit=c.think_time, rng=self.rng)
 
         stations = all(self.stats[s].is_station() for s in opps)
         maniacs = any(self.stats[s].is_maniac() for s in opps)
         fold_rate = sum(self.stats[s].fold_to_bet for s in opps) / len(opps)
-        extra = 0.05 * (len(opps) - 1)
+        extra = c.multiway_step * (len(opps) - 1)
         spr = v.my_stack / max(v.pot, 1)
 
         if spr < 1.5 and eq > 0.55 + extra:
@@ -178,24 +215,23 @@ class MyBot:
 
         if v.to_call:
             pot_odds = v.to_call / (v.pot + v.to_call)
-            margin = 0.03
+            margin = c.call_margin
             if v.to_call > v.pot * 0.75 and not maniacs:
-                margin += 0.07
+                margin += c.big_bet_margin
             if maniacs:
-                margin -= 0.08
+                margin -= c.maniac_margin
 
-            if eq > 0.75 + extra:
+            if eq > c.raise_equity + extra:
                 return ("raise", v.current_bet + int(2.5 * v.to_call) + v.pot // 4)
             if eq > pot_odds + margin:
                 return "call"
             return "fold"
 
-        value_th = 0.58 + extra
-        if eq > value_th:
-            size = 0.9 if stations or eq > 0.85 else 0.6
+        if eq > c.value_equity + extra:
+            size = c.station_size if stations or eq > 0.85 else c.value_size
             return ("raise", int(v.pot * size))
 
         heads_up = len(opps) == 1
-        if heads_up and not stations and fold_rate > 0.5 and self.rng.random() < 0.5:
-            return ("raise", int(v.pot * 0.45))
+        if heads_up and not stations and fold_rate > c.bluff_min_fold_rate and self.rng.random() < c.bluff_freq:
+            return ("raise", int(v.pot * c.bluff_size))
         return "check"
