@@ -1,7 +1,7 @@
 import random
 import time
 
-from cards import DECK, RANKS, evaluate, rank, suit
+from .cards import DECK, RANKS, evaluate, rank, suit
 
 
 def _chen(hi, lo, suited):
