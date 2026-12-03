@@ -9,7 +9,7 @@ Pure Python 3.10+, no dependencies outside the standard library (pytest for test
 ## Results
 
 All numbers from `run.py --seed 2 --duplicate` (heads-up, 6,000 hands each) and
-`run.py --seed 1` (8-handed, 8,000 hands). bb/100 = big blinds won per 100 hands.
+`run.py --seed 1 --duplicate` (8-handed, 8,000 hands). bb/100 = big blinds won per 100 hands.
 
 | Matchup | mybot bb/100 | 95% CI |
 |---|---|---|
@@ -41,7 +41,7 @@ for mybot is around 150 ms 8-handed.
 
 ```
 python run.py                                   # 8-handed, 500 hands
-python run.py --hands 8000 --duplicate --seed 1 # the number worth quoting
+python run.py --hands 8000 --duplicate --seed 1 # long 8-handed run
 python run.py --heads-up --vs maniac --duplicate
 python run.py --hands 3 --verbose               # watch it play
 python compare.py --b call_margin=0.06 --duplicate --seeds 1 2 3
