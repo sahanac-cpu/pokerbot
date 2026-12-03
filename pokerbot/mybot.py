@@ -144,8 +144,6 @@ class MyBot:
         except Exception:
             return "check" if v.can_check else "fold"
 
-    # ---------- preflop ----------
-
     def preflop(self, v):
         pct = hand_percentile(v.hole)
         bb = v.big_blind
@@ -186,8 +184,6 @@ class MyBot:
         if pct <= 0.035 and stack_share < 0.35:
             return "call"
         return "fold"
-
-    # ---------- postflop ----------
 
     def opponent_range(self, seat):
         st = self.stats[seat]
