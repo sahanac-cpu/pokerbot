@@ -8,7 +8,34 @@ Pure Python 3.10+, no dependencies outside the standard library (pytest for test
 
 ## Results
 
-RESULTS_TABLE
+All numbers from `run.py --seed 2 --duplicate` (heads-up, 6,000 hands each) and
+`run.py --seed 1` (8-handed, 8,000 hands). bb/100 = big blinds won per 100 hands.
+
+| Matchup | mybot bb/100 | 95% CI |
+|---|---|---|
+| Heads-up vs MonteBot (equity-based) | +69 | [39, 100] |
+| Heads-up vs FoldBot (nit) | +50 | [33, 67] |
+| Heads-up vs RandomBot | +197 | [162, 232] |
+| Heads-up vs Maniac | +412 | [346, 478] |
+| Heads-up vs CallingStation | +433 | [387, 478] |
+| 8-handed ring (duplicate) | +478 | [384, 572] |
+
+In the 8-handed game mybot is profitable but finishes third: the two MonteBots take a
+bigger share of the maniac's and random bot's chips. That's the main thing left to improve.
+
+**Variance reduction, measured:**
+
+- Paired A/B tests (`compare.py`) give **4-7x narrower confidence intervals** on the
+  difference between two configs than running them independently (standard error 37.8 vs
+  9.1 and 41.5 vs 5.9 bb/100 over 3,000 hands), which is roughly 18-50x fewer hands
+  for the same certainty.
+- Duplicate mode only helps when the two sides play alike. Two identical MonteBots:
+  ±96 to ±18 bb/100. mybot against the very different practice bots: almost no change,
+  because the swapped hands get played too differently to cancel.
+
+**Speed** (`bench.py`, one core): 370k 7-card evaluations/s, 3.8x the first version and
+29x a brute-force evaluator; about 100k equity simulations/s heads-up. p99 decision time
+for mybot is around 150 ms 8-handed.
 
 ## Quick start
 
@@ -63,8 +90,8 @@ maniacs, steals against players who fold everything.
 
 **Duplicate matches.** Poker results are mostly noise: one hand's result has a standard
 deviation of tens of big blinds. In duplicate mode each deal is replayed once per seat with
-the cards and button rotated, so every bot plays every seat's cards and card luck mostly
-cancels.
+the cards and button rotated, so every bot plays every seat's cards. That cancels card
+luck when the strategies are similar, and does little when they aren't (see Results).
 
 **A/B tests.** `compare.py` runs two configs on identical deals and opponent random
 streams, then tests the per-deal difference. Shared noise drops out of the difference, so
