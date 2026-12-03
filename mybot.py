@@ -133,6 +133,8 @@ class MyBot:
             width = raiser.pfr_rate
             threebet = max(0.025, width * 0.25)
             call = min(0.25, max(0.06, width * 0.6))
+            if raiser.is_maniac():
+                threebet, call = 0.08, 0.30
             if v.position == "BB" and v.to_call <= 3 * bb:
                 call *= 1.5
             if stack_share > 0.25:
@@ -180,7 +182,7 @@ class MyBot:
             if v.to_call > v.pot * 0.75 and not maniacs:
                 margin += 0.07
             if maniacs:
-                margin -= 0.03
+                margin -= 0.08
 
             if eq > 0.75 + extra:
                 return ("raise", v.current_bet + int(2.5 * v.to_call) + v.pot // 4)

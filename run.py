@@ -1,4 +1,5 @@
 import argparse
+import random
 import time
 
 from bots import CallingStation, FoldBot, Maniac, MonteBot, RandomBot
@@ -28,6 +29,7 @@ def main():
     p.add_argument("--verbose", action="store_true")
     args = p.parse_args()
 
+    random.seed(args.seed)
     bots = lineup(args.heads_up, args.vs, args.seed)
     table = Table(bots, seed=args.seed, verbose=args.verbose)
 
