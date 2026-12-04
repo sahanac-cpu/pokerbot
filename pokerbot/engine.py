@@ -55,8 +55,9 @@ class View:
 
 class Table:
     def __init__(self, bots, stack=10_000, small_blind=50, big_blind=100,
-                 time_limit=1.0, seed=None, verbose=False):
+                 time_limit=1.0, seed=None, verbose=False, observers=()):
         self.bots = bots
+        self.observers = list(observers)
         self.n = len(bots)
         self.start_stacks = list(stack) if isinstance(stack, (list, tuple)) else [stack] * self.n
         self.sb, self.bb = small_blind, big_blind
@@ -76,7 +77,7 @@ class Table:
             print(msg)
 
     def broadcast(self, event):
-        for bot in self.bots:
+        for bot in self.bots + self.observers:
             observe = getattr(bot, "observe", None)
             if observe:
                 try:

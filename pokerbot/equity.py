@@ -1,3 +1,5 @@
+import json
+import os
 import random
 import time
 
@@ -48,23 +50,32 @@ def _build_percentiles():
 PERCENTILE = _build_percentiles()
 
 
-def hand_percentile(hole):
+def hand_percentile(hole, table=None):
     """0.005 for AA, 1.0 for the worst hand. Lower is better."""
-    return PERCENTILE[hand_key(hole)]
+    return (table or PERCENTILE)[hand_key(hole)]
 
 
-def _deal_from_range(deck, top, rng, tries=30):
+def load_ranking(name):
+    """'chen' (formula) or 'pros' (how often the human pros in the Pluribus games played each hand)."""
+    if name == "chen":
+        return PERCENTILE
+    path = os.path.join(os.path.dirname(__file__), "data", f"ranking_{name}.json")
+    with open(path) as f:
+        return json.load(f)
+
+
+def _deal_from_range(deck, top, rng, ranking, tries=30):
     for _ in range(tries):
         i, j = rng.sample(range(len(deck)), 2)
         hole = (deck[i], deck[j])
-        if top >= 1.0 or hand_percentile(hole) <= top:
+        if top >= 1.0 or ranking[hand_key(hole)] <= top:
             break
     for idx in sorted((i, j), reverse=True):
         deck.pop(idx)
     return hole
 
 
-def equity(hole, board, opponents, iters=2000, time_limit=None, rng=random):
+def equity(hole, board, opponents, iters=2000, time_limit=None, rng=random, ranking=None):
     """
     Monte Carlo equity of `hole` against opponents.
     `opponents` is either a count or a list of range widths (1.0 = any two cards).
@@ -85,7 +96,7 @@ def equity(hole, board, opponents, iters=2000, time_limit=None, rng=random):
         if deadline and n % 50 == 0 and time.perf_counter() > deadline:
             break
         deck = base[:]
-        opp_holes = [_deal_from_range(deck, top, rng) for top in opponents]
+        opp_holes = [_deal_from_range(deck, top, rng, ranking or PERCENTILE) for top in opponents]
         runout = board + rng.sample(deck, need)
 
         mine = evaluate(list(hole) + runout)
