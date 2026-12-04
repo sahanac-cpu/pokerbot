@@ -2,7 +2,7 @@ import random
 from collections import defaultdict
 from dataclasses import dataclass, fields
 
-from .equity import equity, hand_percentile
+from .equity import equity, hand_percentile, load_ranking
 
 OPEN_RANGE = {"UTG": 0.10, "UTG1": 0.11, "MP": 0.15, "HJ": 0.18,
               "CO": 0.27, "BTN": 0.40, "SB": 0.30, "BB": 0.35}
@@ -22,10 +22,14 @@ class Config:
     station_size: float = 0.9
     bluff_size: float = 0.45
     bluff_freq: float = 0.5
-    bluff_min_fold_rate: float = 0.5
+    bluff_fold_edge: float = 0.10  # bluff players who fold this much more than the prior
     maniac_3bet: float = 0.08
     maniac_call: float = 0.30
     steal_vs_nits: bool = True
+    ranking: str = "chen"         # or "pros": built from real hands, see realdata.py
+    prior_vpip: float = 0.30
+    prior_pfr: float = 0.15
+    prior_fold_to_bet: float = 0.40
 
     @classmethod
     def parse(cls, pairs):
@@ -42,7 +46,8 @@ class Config:
 
 
 class SeatStats:
-    def __init__(self):
+    def __init__(self, cfg):
+        self.cfg = cfg
         self.hands = 0
         self.vpip = 0
         self.pfr = 0
@@ -56,11 +61,11 @@ class SeatStats:
 
     @property
     def vpip_rate(self):
-        return self.rate(self.vpip, self.hands, 0.30)
+        return self.rate(self.vpip, self.hands, self.cfg.prior_vpip)
 
     @property
     def pfr_rate(self):
-        return self.rate(self.pfr, self.hands, 0.15)
+        return self.rate(self.pfr, self.hands, self.cfg.prior_pfr)
 
     @property
     def aggression(self):
@@ -68,7 +73,7 @@ class SeatStats:
 
     @property
     def fold_to_bet(self):
-        return self.rate(self.folded_to_bet, self.faced_bet, 0.40)
+        return self.rate(self.folded_to_bet, self.faced_bet, self.cfg.prior_fold_to_bet)
 
     def is_station(self):
         return self.hands > 30 and self.vpip_rate > 0.45 and self.aggression < 0.8
@@ -85,7 +90,8 @@ class MyBot:
         if name:
             self.name = name
         self.rng = random.Random(seed)
-        self.stats = defaultdict(SeatStats)
+        self.stats = defaultdict(lambda: SeatStats(self.cfg))
+        self.ranking = load_ranking(self.cfg.ranking)
         self._new_hand()
 
     def _new_hand(self):
@@ -145,7 +151,7 @@ class MyBot:
             return "check" if v.can_check else "fold"
 
     def preflop(self, v):
-        pct = hand_percentile(v.hole)
+        pct = hand_percentile(v.hole, self.ranking)
         bb = v.big_blind
         raises = [h for h in v.history if h[0] == "preflop" and h[2] == "raise"]
         limpers = sum(1 for h in v.history if h[0] == "preflop" and h[2] == "call")
@@ -198,7 +204,8 @@ class MyBot:
         opps = v.opponents_in_hand
         ranges = [self.opponent_range(s) for s in opps]
         c = self.cfg
-        eq = equity(v.hole, v.board, ranges, iters=c.iters, time_limit=c.think_time, rng=self.rng)
+        eq = equity(v.hole, v.board, ranges, iters=c.iters, time_limit=c.think_time,
+                    rng=self.rng, ranking=self.ranking)
 
         stations = all(self.stats[s].is_station() for s in opps)
         maniacs = any(self.stats[s].is_maniac() for s in opps)
@@ -228,6 +235,7 @@ class MyBot:
             return ("raise", int(v.pot * size))
 
         heads_up = len(opps) == 1
-        if heads_up and not stations and fold_rate > c.bluff_min_fold_rate and self.rng.random() < c.bluff_freq:
+        folds_a_lot = fold_rate > c.prior_fold_to_bet + c.bluff_fold_edge
+        if heads_up and not stations and folds_a_lot and self.rng.random() < c.bluff_freq:
             return ("raise", int(v.pot * c.bluff_size))
         return "check"
