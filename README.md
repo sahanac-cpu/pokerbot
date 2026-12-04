@@ -37,6 +37,43 @@ bigger share of the maniac's and random bot's chips. That's the main thing left 
 29x a brute-force evaluator; about 100k equity simulations/s heads-up. p99 decision time
 for mybot is around 150 ms 8-handed.
 
+## Real data: the 10,000 Pluribus hands
+
+`realdata.py` uses the hands from Brown & Sandholm (2019), where the Pluribus AI played
+6-handed no-limit against 13 professionals at 50/100 blinds with 10,000 stacks, the
+same format as this tournament. Data: [PHH dataset](https://github.com/uoftcprg/phh-dataset)
+(MIT). Every hole card is recorded, including folded hands.
+
+```
+git clone --depth 1 https://github.com/uoftcprg/phh-dataset
+python realdata.py phh-dataset/data/pluribus
+```
+
+What it found (about 2 minutes to run):
+
+- **The dealer reproduces all 10,000 hands to the chip.** 9,992 exactly; the other 8 are
+  split pots where the dataset halves the odd chip and we give it to one winner.
+- **Real priors.** Weighted across the 13 pros: VPIP 26.3%, PFR 17.5%, fold to a bet 51.8%.
+  The guesses in the bot were 30%, 15% and 40%.
+- **Hand ranking from real play.** Ranking the 169 starting hands by how often the pros
+  played them correlates 0.93 (Spearman) with the Chen formula. Pros defend far more
+  suited junk (T5s, 93s, J4s) and play fewer offsuit connectors (87o, 54o) than Chen says.
+- **Raw results are noise even over 10,000 hands.** Pluribus: -7.1 bb/100, 95% CI [-24, +10].
+  The paper needed variance reduction (AIVAT) to show the win.
+- **mybot vs Pluribus.** At each of Pluribus's 15,169 decisions, mybot sees the same spot
+  and picks fold / check-call / bet-raise. It matches 84.6% preflop and 62.8% postflop,
+  against 71.6% and 60.0% for always picking the most common action.
+  With the ranking and priors learned from the humans (`ranking=pros`, Pluribus held out
+  as the test set), preflop agreement rises 1.4 points (95% CI [+0.9, +1.9], p < 0.001).
+- **But it doesn't win more chips** against the practice bots: paired A/B differences of
+  +7.0 [-10.6, 24.6] heads-up vs MonteBot and -2.8 [-12.5, 6.9] vs FoldBot. So the default
+  stays as is; turn it on with
+  `--set ranking=pros prior_vpip=0.263 prior_pfr=0.175 prior_fold_to_bet=0.518`.
+
+Using the real priors first broke postflop agreement (-7 points). The bluff rule fired
+whenever an opponent folded over 50%, and the real average is 51.8%, so it bluffed everyone.
+It now bluffs players who fold 10 points more than the prior, which is what it meant.
+
 ## Quick start
 
 ```
@@ -62,9 +99,14 @@ pokerbot/
   stats.py    means, standard errors, CIs, paired tests
   bots.py     practice opponents
   mybot.py    the bot
+  phh.py      reader for PHH hand histories
+  replay.py   plays recorded hands back through the dealer
+  analysis.py player stats, hand rankings, agreement with Pluribus
+  data/       starting-hand ranking learned from the pros
 run.py        play a match
 compare.py    A/B two configs of mybot
 bench.py      speed numbers
+realdata.py   the real-data analysis above
 tests/        evaluator, equity, engine rules, stats
 ```
 
